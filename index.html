@@ -48,6 +48,12 @@ input:focus,select:focus{outline:2px solid #9db4f0;border-color:var(--pri)}
 .hint{font-size:14px;color:var(--sub);font-weight:400}
 .sum{font-size:16px;padding:12px 16px;border-radius:10px;margin-top:10px}
 .sum.ok{background:var(--ok-bg);color:var(--ok)}.sum.bad{background:var(--bad-bg);color:var(--bad)}
+.vbox{margin-top:14px;border-radius:10px;padding:12px 14px;font-size:15px}
+.vbox.ok{background:var(--ok-bg);color:var(--ok)}.vbox.bad{background:var(--bad-bg);color:#7a1f12}.vbox.warn{background:var(--warn-bg);color:#7a3d06}.vbox.none{background:#f1f3f7;color:var(--sub)}
+.vbox b{display:block;margin-bottom:2px}
+.vbox .chk{display:flex;gap:8px;align-items:flex-start;margin-top:10px;color:var(--ink);font-weight:600;font-size:15px}
+.vbox .chk input{width:20px;height:20px;margin:2px 0 0;flex:none}
+.vbox .rsn{margin-top:8px;color:var(--ink)}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:none;z-index:5}
 .bar.on{display:block}.bar .in{max-width:880px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between}
 .bar .msg{font-size:15px;color:var(--sub)}
@@ -137,6 +143,8 @@ table.adm a{color:var(--pri)}
       <ul>
         <li>학교당 <b>최대 13만 원</b>을 결제·구독 영수증 합산 금액 안에서 지급합니다.</li>
         <li>지급은 <b>학교당 1명, 통장 1개</b>로 통일해 주시기를 부탁드립니다. 부득이 2명이 나누어 받을 때만 아래에서 ‘2명’을 고르고, 사람마다 동의서·서약서·통장 사본·영수증을 따로 올립니다.</li>
+        <li><b>영수증 합산 금액</b>은 카드 <b>결제 영수증의 원화 결제 금액</b>을 적습니다(여러 번 결제했으면 그 합계). 같은 결제 건의 구독 영수증 금액은 더하지 않습니다. 결제 영수증이 여러 장이면 PDF 한 파일로 합쳐 올려 주세요.</li>
+        <li>결제 영수증을 올리면 금액을 자동으로 읽어 입력한 금액과 맞춰 봅니다. <b>읽지 못하거나 금액이 다르면</b> 직접 확인했다는 칸에 체크하고 사유를 적어야 제출이 완료됩니다.</li>
         <li>올릴 서류 5가지: <b>① 개인정보 수집·이용 동의서(서명) ② 이중 지급 요청 금지 서약서(서명) ③ 통장 사본 ④ 결제 영수증 ⑤ 구독 영수증</b></li>
         <li>순서: 정보 입력·저장 → <b>[① 동의서 출력]</b>, <b>[② 서약서 출력]</b>을 한 장씩 → 각각 서명 → 스캔하거나 사진 찍기 → ①, ② 칸에 따로 올리기</li>
         <li>제출 기한: <span id="deadline"></span> · 제출한 뒤에도 기한 안에는 언제든 고칠 수 있습니다.</li>
@@ -213,7 +221,8 @@ const KINDS = [
   {k:'구독영수증', t:'⑤ 구독 영수증', d:'AI 서비스 구독(인보이스)'}
 ];
 const BANKS = ['농협','경남은행','국민은행','신한은행','우리은행','하나은행','기업은행','부산은행','우체국','새마을금고','신협','카카오뱅크','토스뱅크','케이뱅크','SC제일은행','수협'];
-const EMPTY = () => ({name:'',birth:'',bank:'',account:'',depositor:'',receipt:'',amount:'',files:{}});
+const EMPTY = () => ({name:'',birth:'',bank:'',account:'',depositor:'',receipt:'',amount:'',files:{},ocr:'',mcheck:'',mreason:''});
+const MIN_REASON = 5;
 
 /* =================== 상태 =================== */
 const S = {token:null, school:null, mustChange:false, count:1, persons:[EMPTY(),EMPTY()], dirty:false, admin:null, adminData:null};
@@ -227,7 +236,7 @@ function show(v){ document.body.classList.toggle('wide', v==='v-admin'); documen
   $('savebar').classList.toggle('on', v==='v-main' && S.dirty); window.scrollTo(0,0); }
 function busy(on, msg){ $('busy').classList.toggle('on', !!on); $('busy-msg').textContent = msg||'처리 중…'; }
 let tT; function toast(msg, err){ const t=$('toast'); t.textContent=msg; t.className='on'+(err?' err':''); clearTimeout(tT); tT=setTimeout(()=>t.className='', err?5000:2500); }
-function setDirty(d){ S.dirty=d; $('savebar').classList.toggle('on', d && $('v-main').classList.contains('on')); }
+function setDirty(d){ const ch=S.dirty!==d; S.dirty=d; $('savebar').classList.toggle('on', d && $('v-main').classList.contains('on')); if(ch && S.token && typeof renderCheck==='function') renderCheck(); }
 
 /* =================== 서버 통신 =================== */
 async function api(action, payload){
@@ -315,6 +324,7 @@ function personCard(i){
       ${f('receipt','영수증 합산 금액(원)','inputmode="numeric" placeholder="결제·구독 영수증 금액"')}
       ${f('amount','지급 요청 금액(원)','inputmode="numeric" placeholder="영수증 금액 안에서"')}
     </div>
+    <div class="vbox ${verifyHtml(i).c}" id="vbox-${i}">${verifyHtml(i).h}</div>
     <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="btn sub" data-print="${i}" data-doc="consent">① 동의서 출력 (A4 1장)</button>
       <button class="btn sub" data-print="${i}" data-doc="pledge">② 서약서 출력 (A4 1장)</button>
@@ -330,11 +340,48 @@ function fileRow(i,x){
     <label class="btn sub small" style="color:var(--pri-d)">${f?'바꾸기':'올리기'}
       <input type="file" hidden accept="image/*,.pdf,application/pdf" data-up="${i}" data-kind="${x.k}"></label></li>`;
 }
+/* ---------- 영수증 금액 확인(서버 Code.gs 의 verify_ 와 같은 규칙) ---------- */
+function ocrList(s){ if(!s || /^ERR/.test(s)) return null; return String(s).split(',').map(Number).filter(n=>n>0); }
+function subsetMatch(list, t){ if(!t) return false; const a=[...new Set(list)].sort((x,y)=>y-x).slice(0,14), n=a.length;
+  for(let m=1;m<(1<<n);m++){ let s=0; for(let i=0;i<n;i++) if((m>>i)&1) s+=a[i]; if(s===t) return true; } return false; }
+function verifyOf(p){
+  if(!p.files['결제영수증']) return '영수증없음';
+  if(!num(p.receipt)) return '금액미입력';
+  const a=ocrList(p.ocr); if(!a||!a.length) return '읽지못함';
+  return subsetMatch(a, num(p.receipt)) ? '일치' : '불일치';
+}
+function moneyOk(p){ const v=verifyOf(p); return v==='일치' || ((v==='불일치'||v==='읽지못함') && p.mcheck==='1' && String(p.mreason||'').trim().length>=MIN_REASON); }
+// 학교 화면·관리자 화면·엑셀이 모두 이 기준 하나로 완료를 판정
+function problems(p){
+  const out=[];
+  if(!['name','birth','bank','account','depositor'].every(k=>String(p[k]||'').trim())) out.push('인적 사항');
+  if(!num(p.receipt)) out.push('영수증 합산 금액');
+  if(!num(p.amount)) out.push('지급 요청 금액');
+  else if(num(p.amount)>num(p.receipt)) out.push('지급 요청 금액이 영수증보다 큼');
+  KINDS.forEach(x=>{ if(!p.files[x.k]) out.push(x.t.slice(2)); });
+  if(p.files['결제영수증'] && num(p.receipt) && !moneyOk(p)) out.push('영수증 금액 확인(체크·사유)');
+  return out;
+}
+const isComplete = p => !!p && problems(p).length===0;
+function verifyHtml(i){
+  const p=S.persons[i], v=verifyOf(p), a=ocrList(p.ocr)||[];
+  const err=/^ERR:/.test(p.ocr||'') ? p.ocr.slice(4) : '';
+  const chk=(why)=>`<label class="chk"><input type="checkbox" data-i="${i}" data-f="mcheck" ${p.mcheck==='1'?'checked':''}>
+      <span>영수증 금액을 직접 확인했으며, 입력한 영수증 합산 금액 ${won(p.receipt)}이 맞습니다.</span></label>
+    <label class="rsn">사유 (${MIN_REASON}자 이상)<input data-i="${i}" data-f="mreason" maxlength="200" value="${esc(p.mreason)}" placeholder="${why}"></label>`;
+  if(v==='영수증없음') return {c:'none', h:'<b>영수증 금액 확인</b>결제 영수증을 올리면 금액을 자동으로 읽어 입력한 금액과 맞춰 봅니다.'};
+  if(v==='금액미입력') return {c:'warn', h:'<b>영수증 금액 확인</b>위에 영수증 합산 금액(원)을 적어 주세요.'+(a.length?` 결제 영수증에서 읽은 금액: ${a.map(won).join(', ')}`:'')};
+  if(v==='일치') return {c:'ok', h:`<b>✅ 영수증 금액 일치</b>결제 영수증에서 읽은 금액(${a.map(won).join(', ')})과 입력한 ${won(p.receipt)}이 맞습니다.`};
+  if(v==='불일치') return {c:'bad', h:`<b>⚠ 영수증 금액이 다릅니다</b>결제 영수증에서 읽은 금액: ${a.map(won).join(', ')} / 입력한 금액: ${won(p.receipt)}<br>입력 금액을 고치거나, 입력한 금액이 맞으면 아래에 체크하고 사유를 적어 주세요.`+chk('예: 2개월 결제분 합계, 해외 결제 수수료 포함 등')};
+  return {c:'warn', h:`<b>⚠ 결제 영수증에서 금액을 읽지 못했습니다</b>${err?esc(err)+' · ':''}사진이 흐리거나 외화로만 적힌 영수증일 수 있습니다. 영수증을 직접 보고 아래에 체크하고 사유를 적어 주세요.`+chk('예: 달러 결제 영수증이라 원화 금액이 카드 명세서에만 있음')};
+}
+function renderVerify(i){ const el=$('vbox-'+i); if(!el) return; const r=verifyHtml(i); el.className='vbox '+r.c; el.innerHTML=r.h; }
 function renderSum(){
   const ps=S.persons.slice(0,S.count), tot=ps.reduce((a,p)=>a+num(p.amount),0);
   const over=ps.findIndex(p=>num(p.amount)>num(p.receipt) && num(p.receipt)>0);
   const b=$('sumbox');
   if(tot>CONFIG.CAP){ b.className='sum bad'; b.textContent=`지급 요청 합계 ${won(tot)} — 학교당 한도 ${won(CONFIG.CAP)}를 넘습니다.`; }
+  else if(ps.some(p=>num(p.amount)>0 && !num(p.receipt))){ b.className='sum bad'; b.textContent='영수증 합산 금액을 적어야 지급 요청 금액을 신청할 수 있습니다.'; }
   else if(over>=0){ b.className='sum bad'; b.textContent=`${S.count>1?(over+1)+'번 사람: ':''}지급 요청 금액이 영수증 합산 금액보다 큽니다.`; }
   else { b.className='sum ok'; b.textContent=`지급 요청 합계 ${won(tot)} / 한도 ${won(CONFIG.CAP)}`; }
 }
@@ -342,9 +389,12 @@ function renderCheck(){
   const items=[];
   S.persons.slice(0,S.count).forEach((p,i)=>{
     const who=S.count>1?`${i+1}번(${p.name||'이름 없음'}) `:'';
-    const info=['name','birth','bank','account','depositor','amount'].every(k=>String(p[k]||'').trim());
-    items.push([info, `${who}정보 입력`]);
+    const pr=problems(p);
+    items.push([!pr.includes('인적 사항'), `${who}인적 사항 입력`]);
+    items.push([num(p.receipt)>0 && num(p.amount)>0 && num(p.amount)<=num(p.receipt), `${who}영수증 합산 금액·지급 요청 금액`]);
     KINDS.forEach(x=>items.push([!!p.files[x.k], `${who}${x.t}`]));
+    items.push([!pr.includes('영수증 금액 확인(체크·사유)') && verifyOf(p)!=='영수증없음' && verifyOf(p)!=='금액미입력',
+      `${who}영수증 금액 확인 (${({'일치':'자동 확인 일치','불일치':'금액 다름 → 체크·사유','읽지못함':'읽지 못함 → 체크·사유','영수증없음':'결제 영수증 필요','금액미입력':'금액 입력 필요'})[verifyOf(p)]})`]);
   });
   const done=items.filter(x=>x[0]).length;
   $('checklist').innerHTML = `<li style="list-style:none;margin-left:-20px;font-weight:700">${done===items.length?'✅ 모든 서류가 제출되었습니다.':`${items.length}개 중 ${done}개 완료`}${S.dirty?' (저장하지 않은 수정 있음)':''}</li>`
@@ -354,17 +404,20 @@ function renderCheck(){
 // 입력
 $('persons').addEventListener('input', e=>{
   const t=e.target, i=t.dataset.i, f=t.dataset.f; if(i==null||!f) return;
-  let v=t.value;
+  let v=t.type==='checkbox' ? (t.checked?'1':'') : t.value;
   if(f==='account'){ v=v.replace(/[^0-9-]/g,''); t.value=v; }
   if(f==='receipt'||f==='amount'){ const n=num(v); v=n?String(n):''; t.value=n?n.toLocaleString('ko-KR'):''; }
   S.persons[i][f]=v; setDirty(true); renderSum(); renderCheck();
+  if(f==='receipt') renderVerify(i);
 });
 $('persons').addEventListener('focusout', e=>{
   const t=e.target, i=Number(t.dataset.i);
-  if(t.dataset.f==='name' && !S.persons[i].depositor && S.persons[i].name){ S.persons[i].depositor=S.persons[i].name; render(); }
+  const setF=(f,v,txt)=>{ S.persons[i][f]=v; const el=document.querySelector(`[data-i="${i}"][data-f="${f}"]`); if(el) el.value=txt==null?v:txt; };
+  if(t.dataset.f==='name' && !S.persons[i].depositor && S.persons[i].name){ setF('depositor', S.persons[i].name); }
   if(t.dataset.f==='receipt' && !S.persons[i].amount && num(S.persons[i].receipt)){
     const other=S.persons.slice(0,S.count).reduce((a,p,j)=>a+(j===i?0:num(p.amount)),0);
-    S.persons[i].amount=String(Math.max(0,Math.min(num(S.persons[i].receipt), CONFIG.CAP-other))); render();
+    const v=Math.max(0,Math.min(num(S.persons[i].receipt), CONFIG.CAP-other)); setF('amount', String(v), v.toLocaleString('ko-KR'));
+    renderSum(); renderCheck();
   }
 });
 // 금액 칸은 콤마 표시
@@ -392,7 +445,10 @@ $('persons').addEventListener('change', async e=>{
   let prep; try{ prep=await prepFile(file); }catch(err){ return toast(err.message, true); }
   const r = await run(`${kind} 올리는 중…`, ()=>api('upload',{token:S.token, idx:i+1, kind, name:prep.name, mime:prep.mime, data:prep.data})).catch(()=>null);
   if(!r) return;
-  applyLoad(r); setDirty(false); toast(`${kind}을(를) 올렸습니다.`);
+  applyLoad(r); setDirty(false);
+  if(kind==='결제영수증'){ const v=verifyOf(S.persons[i]);
+    toast(v==='일치'?'결제 영수증을 올렸습니다. 금액이 일치합니다.':v==='불일치'?'결제 영수증 금액이 입력한 금액과 다릅니다. 아래 확인 칸을 보세요.':v==='읽지못함'?'결제 영수증에서 금액을 읽지 못했습니다. 체크하고 사유를 적어 주세요.':'결제 영수증을 올렸습니다.', v==='불일치'||v==='읽지못함');
+  } else toast(`${kind}을(를) 올렸습니다.`);
 });
 async function prepFile(file){
   const MAX=15*1024*1024;
@@ -418,8 +474,10 @@ async function saveNow(quiet){
   const ps=S.persons.slice(0,S.count);
   const tot=ps.reduce((a,p)=>a+num(p.amount),0);
   if(tot>CONFIG.CAP){ toast(`지급 요청 합계가 ${won(CONFIG.CAP)}를 넘습니다.`, true); return false; }
-  if(ps.some(p=>num(p.receipt)>0 && num(p.amount)>num(p.receipt))){ toast('지급 요청 금액이 영수증 금액보다 큽니다.', true); return false; }
-  const persons=ps.map(p=>({name:p.name,birth:p.birth,bank:p.bank,account:p.account,depositor:p.depositor,receipt:p.receipt,amount:p.amount}));
+  if(ps.some(p=>num(p.amount)>0 && !num(p.receipt))){ toast('영수증 합산 금액을 먼저 적어 주세요.', true); return false; }
+  if(ps.some(p=>num(p.amount)>num(p.receipt))){ toast('지급 요청 금액이 영수증 금액보다 큽니다.', true); return false; }
+  if(ps.some(p=>p.mcheck==='1' && String(p.mreason||'').trim().length<MIN_REASON && ['불일치','읽지못함'].includes(verifyOf(p)))){ toast(`영수증 금액 확인 사유를 ${MIN_REASON}자 이상 적어 주세요.`, true); return false; }
+  const persons=ps.map(p=>({name:p.name,birth:p.birth,bank:p.bank,account:p.account,depositor:p.depositor,receipt:p.receipt,amount:p.amount,mcheck:p.mcheck,mreason:p.mreason}));
   const r = await run('저장하는 중…', ()=>api('save',{token:S.token, count:S.count, persons})).catch(()=>null);
   if(!r) return false;
   applyLoad(r); setDirty(false); if(!quiet) toast('저장했습니다.'); return true;
@@ -486,28 +544,35 @@ async function loadAdmin(){
   const r = await run('불러오는 중…', ()=>api('adminList',{token:S.admin})).catch(()=>null); if(!r) return;
   S.adminData=r; renderAdmin(); show('v-admin');
 }
+function moneyCell(p){
+  const v=verifyOf(p), r=esc(p.mreason||'');
+  if(v==='일치') return '<span class="chip ok">일치</span>';
+  if((v==='불일치'||v==='읽지못함') && moneyOk(p)) return `<span class="chip ok" title="${r}">${v}·확인</span><div style="font-size:12px;white-space:normal;max-width:180px">${r}</div>`;
+  return `<span class="chip no">${({'불일치':'불일치','읽지못함':'읽지 못함','영수증없음':'-','금액미입력':'금액 없음'})[v]}</span>`;
+}
 function renderAdmin(){
   const d=S.adminData, kinds=d.kinds;
-  let html=`<tr><th>번호</th><th>학교</th><th>비밀번호</th><th>인원</th><th>성명</th><th>은행</th><th>지급 요청</th>${kinds.map(k=>`<th>${k}</th>`).join('')}<th>최종 수정</th><th></th></tr>`;
-  let total=0, doneSchools=0;
+  let html=`<tr><th>번호</th><th>학교</th><th>비밀번호</th><th>인원</th><th>성명</th><th>은행</th><th>영수증 금액</th><th>지급 요청</th>${kinds.map(k=>`<th>${k}</th>`).join('')}<th>금액 확인</th><th>완료</th><th>최종 수정</th><th></th></tr>`;
+  let total=0, doneAmt=0, doneSchools=0;
   d.schools.forEach(s=>{
     const ps = s.persons.length? s.persons : [null];
     let allDone = s.persons.length===s.count;
     ps.forEach((p,j)=>{
-      const pp=p||{files:{}}; total+=num(pp.amount);
-      const ok = p && ['name','birth','bank','account','depositor','amount'].every(k=>String(p[k]||'').trim()) && kinds.every(k=>p.files[k]);
+      const pp=Object.assign(EMPTY(), p||{}); pp.files=pp.files||{}; total+=num(pp.amount); if(isComplete(p)) doneAmt+=num(pp.amount);
+      const ok = isComplete(p);
       if(!ok) allDone=false;
       html+=`<tr>${j===0?`<td rowspan="${ps.length}">${s.no}</td><td rowspan="${ps.length}"><b>${esc(s.school)}</b></td>
         <td rowspan="${ps.length}">${s.mustChange?'<span class="chip no">임시</span>':'<span class="chip ok">변경</span>'}</td><td rowspan="${ps.length}">${s.count}명</td>`:''}
-        <td>${esc(pp.name||'-')}</td><td>${esc(pp.bank||'')}</td><td>${num(pp.amount)?won(pp.amount):'-'}</td>
+        <td>${esc(pp.name||'-')}</td><td>${esc(pp.bank||'')}</td><td>${num(pp.receipt)?won(pp.receipt):'-'}</td><td>${num(pp.amount)?won(pp.amount):'-'}</td>
         ${kinds.map(k=>pp.files[k]?`<td><a href="${esc(pp.files[k].url)}" target="_blank" rel="noopener">보기</a></td>`:'<td style="color:var(--bad)">✕</td>').join('')}
+        <td>${p?moneyCell(pp):'-'}</td><td>${ok?'<span class="chip ok">완료</span>':`<span class="chip no" title="${esc(p?problems(p).join(', '):'미입력')}">미비</span>`}</td>
         <td style="font-size:13px">${esc(pp.updated||'')}</td>
         ${j===0?`<td rowspan="${ps.length}"><button class="btn danger small" data-reset="${esc(s.school)}">비번 초기화</button></td>`:''}</tr>`;
     });
     if(allDone) doneSchools++;
   });
   $('adm-table').innerHTML=html;
-  $('adm-sum').textContent=`서류 완료 ${doneSchools} / ${d.schools.length}개 학교 · 지급 요청 합계 ${won(total)}`;
+  $('adm-sum').textContent=`제출 완료 ${doneSchools} / ${d.schools.length}개 학교 · 신청 금액 합계 ${won(total)} · 그중 완료분 ${won(doneAmt)}`;
 }
 $('adm-table').addEventListener('click', async e=>{
   const b=e.target.closest('[data-reset]'); if(!b) return;
@@ -518,23 +583,26 @@ $('adm-table').addEventListener('click', async e=>{
 $('b-xlsx').onclick = ()=>{
   if(typeof XLSX==='undefined') return toast('엑셀 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.', true);
   const d=S.adminData, kinds=d.kinds;
-  const pay=[['번호','학교','순번','성명','생년월일','은행명','계좌번호','입금자명','영수증 합산 금액','지급 요청 금액','서류 완료']];
+  const pay=[['번호','학교','순번','성명','생년월일','은행명','계좌번호','입금자명','영수증 합산 금액','지급 요청 금액','제출 완료','영수증 인식 금액','금액 확인','확인 사유','미비 사항']];
   const docs=[['번호','학교','순번','성명'].concat(kinds).concat(['최종 수정'])];
   const links=[];
   d.schools.forEach(s=>s.persons.forEach((p,j)=>{ if(!p) return;
-    const ok=kinds.every(k=>p.files[k]);
-    pay.push([s.no, s.school, j+1, p.name, p.birth, p.bank, p.account, p.depositor, num(p.receipt)||'', num(p.amount)||'', ok?'O':'X']);
+    p=Object.assign(EMPTY(), p); const ok=isComplete(p), v=verifyOf(p);
+    pay.push([s.no, s.school, j+1, p.name, p.birth, p.bank, p.account, p.depositor, num(p.receipt)||'', num(p.amount)||'', ok?'O':'X',
+      (ocrList(p.ocr)||[]).map(n=>n.toLocaleString('ko-KR')).join(', ') || (/^ERR:/.test(p.ocr||'')?p.ocr.slice(4):''),
+      (v==='불일치'||v==='읽지못함') && moneyOk(p) ? v+'(직접 확인)' : v, p.mreason||'', problems(p).join(', ')]);
     const row=[s.no, s.school, j+1, p.name];
     kinds.forEach((k,c)=>{ row.push(p.files[k]?p.files[k].name:'미제출'); if(p.files[k]) links.push([docs.length, 4+c, p.files[k].url]); });
     row.push(p.updated||''); docs.push(row);
   }));
   const tot=pay.slice(1).reduce((a,r)=>a+(Number(r[9])||0),0);
-  pay.push([]); pay.push(['','합계','','','','','','','',tot,'']);
+  const done=pay.slice(1).filter(r=>r[10]==='O').reduce((a,r)=>a+(Number(r[9])||0),0);
+  pay.push([]); pay.push(['','신청 금액 합계','','','','','','','',tot]); pay.push(['','그중 제출 완료분','','','','','','','',done]);
   const ws1=XLSX.utils.aoa_to_sheet(pay), ws2=XLSX.utils.aoa_to_sheet(docs);
   // 계좌번호·생년월일은 글자로(앞자리 0 보존)
   for(let r=1;r<pay.length;r++){ ['E','G'].forEach(c=>{ const a=ws1[c+(r+1)]; if(a){ a.t='s'; a.v=String(a.v); a.z='@'; } }); ['I','J'].forEach(c=>{ const a=ws1[c+(r+1)]; if(a&&a.t==='n') a.z='#,##0'; }); }
   links.forEach(([r,c,url])=>{ const a=ws2[XLSX.utils.encode_cell({r,c})]; if(a) a.l={Target:url}; });
-  ws1['!cols']=[6,10,6,10,12,12,20,10,16,16,10].map(w=>({wch:w}));
+  ws1['!cols']=[6,14,6,10,12,12,20,10,16,16,10,18,16,30,30].map(w=>({wch:w}));
   ws2['!cols']=[6,10,6,10].concat(kinds.map(()=>({wch:24}))).map(w=>typeof w==='number'?{wch:w}:w).concat([{wch:17}]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws1, '지급명단'); XLSX.utils.book_append_sheet(wb, ws2, '서류현황');
   const t=new Date(), p2=n=>String(n).padStart(2,'0');
@@ -568,7 +636,9 @@ function mockDo(a,q){
     q.persons.forEach((p,i)=>{ const k=sc+(i+1); MOCK.subs[k]=Object.assign(MOCK.subs[k]||{files:{}}, p, {updated:now}); });
     if(q.count===1) delete MOCK.subs[sc+2]; return load(sc); }
   if(a==='upload'){ const sc=sess(q.token); ready(sc); const k=sc+q.idx; MOCK.subs[k]=MOCK.subs[k]||Object.assign(EMPTY(),{files:{}});
-    MOCK.subs[k].files[q.kind]={name:q.name,url:'#'}; MOCK.subs[k].updated=now; return load(sc); }
+    MOCK.subs[k].files[q.kind]={name:q.name,url:'#'}; MOCK.subs[k].updated=now;
+    if(q.kind==='결제영수증'){ const ns=(q.name.match(/\d{3,8}/g)||[]).map(Number).filter(n=>n>=100); MOCK.subs[k].ocr = ns.length? ns.join(',') : 'ERR:원화 금액을 찾지 못함'; MOCK.subs[k].mcheck=''; }
+    return load(sc); }
   if(a==='adminLogin'){ if(q.pw!=='admin') throw new Error('관리자 비밀번호가 맞지 않습니다.'); MOCK.sess.admin='A'; return {token:'admin'}; }
   const alist=()=>({cap:CONFIG.CAP, kinds:KINDS.map(x=>x.k), schools:SCHOOLS.map(sc=>{ const s=MOCK.schools[sc];
     return {no:s.no, school:sc, mustChange:s.must, count:s.count, pwChanged:s.changed,
