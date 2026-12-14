@@ -101,34 +101,31 @@ table.adm a{color:var(--pri)}
 #print-area{display:none}
 
 /* ---------- 인쇄(동의서·서약서) ---------- */
+/* ---------- 인쇄(서약서 A4 1장) ----------
+   크기는 화면 밖에서도 잴 수 있게 @media print 밖에 둔다(출력 직전 높이를 재서 넘치면 줄임) */
+#print-area .pg{font-family:Pretendard,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#000;font-size:10.5pt;line-height:1.45;background:#fff}
+#print-area .pg h1{text-align:center;font-size:18pt;letter-spacing:5pt;margin:0 0 1.5mm}
+#print-area .pg .subt{text-align:center;font-size:9.5pt;margin:0 0 4mm}
+#print-area .pg table{width:100%;border-collapse:collapse;margin-bottom:3mm}
+#print-area .pg th,#print-area .pg td{border:1px solid #000;padding:1.2mm 2.5mm;font-size:10.5pt;text-align:left}
+#print-area .pg th{width:26%;background:#f0f0f0;text-align:center}
+#print-area .pg .body{font-size:10.5pt;line-height:1.6;text-indent:1em;margin:2.5mm 0}
+#print-area .pg .box{border:1px solid #000;padding:2.5mm 3.5mm;margin-top:2mm}
+#print-area .pg .box>b{display:block;font-size:11pt;margin-bottom:1.5mm}
+#print-area .pg .sec{margin:0 0 1mm;font-size:9.5pt;line-height:1.45}
+#print-area .pg .sec b{display:inline}
+#print-area .pg .agree{border-top:1px dashed #000;margin:2mm 0 0;padding:2mm 0 0;font-weight:700;font-size:10pt}
+#print-area .pg .tail{break-inside:avoid;page-break-inside:avoid}
+#print-area .pg .date{text-align:center;font-size:11pt;margin:6mm 0 3mm}
+#print-area .pg .sign{text-align:right;font-size:11pt;margin:0 6mm 0 0}
+#print-area .pg .to{text-align:center;font-size:14pt;font-weight:700;margin:6mm 0 0}
+#print-area.measure{display:block;position:absolute;left:-10000px;top:0;width:180mm}
 @media print{
-  @page{size:A4;margin:16mm 18mm}
-  body{background:#fff;font-size:12pt}
+  @page{size:A4;margin:12mm 15mm}
+  html,body{background:#fff;height:auto;margin:0}
   body>*:not(#print-area){display:none!important}
   #print-area{display:block}
-  .pg{page-break-after:always;break-after:page;font-family:Pretendard,"Malgun Gothic",sans-serif;color:#000}
-  .pg:last-child{page-break-after:auto;break-after:auto}
-  .pg h1{text-align:center;font-size:22pt;letter-spacing:6pt;margin:0 0 4mm}
-  .pg .subt{text-align:center;font-size:11.5pt;margin:0 0 8mm}
-  .pg table{width:100%;border-collapse:collapse;margin-bottom:6mm}
-  .pg th,.pg td{border:1px solid #000;padding:2mm 3mm;font-size:12pt;text-align:left}
-  .pg th{width:28%;background:#f0f0f0;text-align:center}
-  .pg .sec{margin:0 0 3mm;font-size:11.5pt;line-height:1.5}
-  .pg .sec b{display:block;margin-bottom:1mm}
-  .pg .agree{border:1px solid #000;padding:3mm 4mm;margin:5mm 0;font-size:12pt}
-  .pg .date{text-align:center;font-size:13pt;margin:7mm 0 5mm}
-  .pg .sign{text-align:right;font-size:13pt;margin-right:6mm}
-  .pg .to{text-align:center;font-size:16pt;font-weight:700;margin-top:8mm}
-  .pg .tail{break-inside:avoid;page-break-inside:avoid}
-  .pg .body{font-size:12.5pt;line-height:1.9;text-indent:1em;margin:6mm 0}
-  .pg.one .body{font-size:12pt;line-height:1.7;margin:3.5mm 0}
-  .pg.one{max-height:265mm;overflow:hidden}   /* A4 1장(여백 제외 약 265mm)을 넘지 않게 */
-  .pg.one h1{margin-bottom:2mm}.pg.one .subt{margin-bottom:5mm}
-  .pg.one th,.pg.one td{padding:1.7mm 3mm}
-  .pg .box{border:1px solid #000;padding:3mm 4mm;margin-top:3mm}
-  .pg .box>b{display:block;font-size:12.5pt;margin-bottom:2mm}
-  .pg .box .sec{margin:0 0 1.5mm;font-size:11pt}.pg .box .sec b{display:inline;margin:0}
-  .pg .box .agree{border:0;border-top:1px dashed #000;margin:3mm 0 0;padding:2.5mm 0 0;font-weight:700}
+  #print-area .pg{break-after:auto;page-break-after:auto}
 }
 </style>
 </head>
@@ -350,6 +347,7 @@ function fromServer(sp){
   return p;
 }
 function applyLoad(r){
+  if(typeof clearPreviews==='function') clearPreviews();   // 다른 선생님이 바꾼 파일을 옛 미리보기로 보여 주지 않게
   S.count = r.count===2?2:1; S.version = r.version||0;
   const prev = S.persons;
   S.persons = [0,1].map(i => fromServer(r.persons[i]));
@@ -561,12 +559,14 @@ $('persons').addEventListener('input', e=>{
 });
 $('persons').addEventListener('focusout', e=>{
   const t=e.target, i=Number(t.dataset.i), p=S.persons[i]; if(!p) return;
-  if(t.dataset.f==='name' && !p.depositor && p.name){ p.depositor=p.name; const el=document.querySelector(`[data-i="${i}"][data-f="depositor"]`); if(el) el.value=p.name; }
+  if(t.dataset.f==='name' && !p.depositor && p.name){ p.depositor=p.name; const el=document.querySelector(`[data-i="${i}"][data-f="depositor"]`); if(el) el.value=p.name; setDirty(true); renderPledge(i); }
   // 지급 요청 금액이 비었거나 앞서 자동으로 채운 값 그대로면, 영수증 합계를 따라 다시 채움
   if(t.dataset.sf==='amount' && (!p.amount || p.amount===p.autoAmt) && recTotal(p)){
     const other=S.persons.slice(0,S.count).reduce((a,q,k)=>a+(k===i?0:num(q.amount)),0);
     const v=Math.floor(Math.max(0,Math.min(recTotal(p), CONFIG.CAP-other))/100)*100;
+    const changed = p.amount!==String(v);
     p.amount=String(v); p.autoAmt=p.amount; const el=document.querySelector(`[data-i="${i}"][data-f="amount"]`); if(el) el.value=fmt(v);
+    if(changed) setDirty(true);   // 자동으로 채운 값도 저장해야 서버에 남음
     renderSum(); renderCheck(); renderPledge(i);
   }
 });
@@ -669,8 +669,11 @@ $('persons').addEventListener('click', async e=>{
   if(img && my===pasteSeq && pasteTarget) pasteUpload(img);
 }, true);
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ if(pasteTarget) disarmPaste(); if($('pv').classList.contains('on')) closePreview(); } });
+document.addEventListener('focusin', e=>{   // 다른 입력칸으로 옮기면 붙여넣기 대기 해제
+  if(pasteTarget && e.target!==pasteSink && e.target.matches && e.target.matches('input,textarea,select,[contenteditable]')) disarmPaste(); });
 document.addEventListener('paste', e=>{
   if(!S.token || !$('v-main').classList.contains('on')) return;
+  const tg=e.target; if(tg!==pasteSink && tg.matches && tg.matches('input,textarea,[contenteditable]')) return; // 입력칸 글자 붙여넣기는 그대로
   const dt=e.clipboardData; let file=null;
   if(dt){
     file=[...(dt.files||[])].find(okPasteType) || null;                                  // 탐색기·Finder 에서 복사한 파일
@@ -686,12 +689,14 @@ document.addEventListener('paste', e=>{
 // 업로드 응답에서는 파일·인식 정보만 가져오고, 화면에서 입력 중인 내용과 저장 필요 표시는 그대로 둔다
 function mergeFiles(r, i, kind, sid){
   S.version=r.version||S.version;
+
   [0,1].forEach(j=>{ const sp=r.persons[j]; if(!sp) return; const lp=S.persons[j], srv=fromServer(sp);
     lp.files=srv.files; lp.updated=srv.updated; lp.pledgeSig=srv.pledgeSig;
     srv.sets.forEach(ss=>{ const ls=lp.sets.find(x=>x.id===ss.id);
       if(ls){ ls.files=ss.files; ls.fresh=false; }
       else { const blank=lp.sets.findIndex(isBlankSet); if(blank>=0 && ss.id===sid) lp.sets.splice(blank,1); lp.sets.push(ss); } });
   });
+  prunePreviews();
   render();
 }
 /* ---------- 미리보기: 올린 파일을 [보기]로 확인 ----------
@@ -702,8 +707,13 @@ const PV={};   // key → {url, pdf, name}
 const pvKey=(i,kind,sid)=>`${i}|${kind}|${sid||''}`;
 function keepPreview(i,kind,sid,file){
   const k=pvKey(i,kind,sid); if(PV[k]) URL.revokeObjectURL(PV[k].url);
-  PV[k]={url:URL.createObjectURL(file), pdf:isPdfFile(file), name:file.name}; render();
+  const rec=fileRec(i,kind,sid); PV[k]={url:URL.createObjectURL(file), pdf:isPdfFile(file), name:rec?rec.name:file.name}; render();
 }
+
+// 서버 기록의 파일 이름과 다른(=그사이 바뀐) 미리보기는 버림
+function fileRec(i,kind,sid){ const p=S.persons[i]; if(!p) return null; if(!sid) return p.files[kind]||null; const s=p.sets.find(x=>x.id===sid); return s&&s.files[kind]||null; }
+function prunePreviews(){ Object.keys(PV).forEach(k=>{ const [i,kind,sid]=k.split('|'); const f=fileRec(Number(i),kind,sid);
+  if(!f || f.name!==PV[k].name){ URL.revokeObjectURL(PV[k].url); delete PV[k]; } }); }
 function clearPreviews(){ Object.keys(PV).forEach(k=>{ URL.revokeObjectURL(PV[k].url); delete PV[k]; }); }
 async function openPreview(i,kind,sid){
   const k=pvKey(i,kind,sid);
@@ -803,6 +813,10 @@ async function printForms(i){
     <p class="sign">${sign}</p>
     <p class="to">${esc(CONFIG.HOST_SCHOOL)}장 귀하</p></div>
   </div>`;
+  // A4 1장 보장: 화면 밖에서 높이를 재서, 머리글·바닥글이 켜져 있어도 들어가도록 240mm 넘으면 그만큼 줄임
+  const pa=$('print-area'), pgEl=pa.querySelector('.pg'); pgEl.style.zoom='';
+  pa.classList.add('measure'); const hmm=pgEl.getBoundingClientRect().height/(96/25.4); pa.classList.remove('measure');
+  if(hmm>240) pgEl.style.zoom=String(Math.floor(240/hmm*100)/100);
   const t0=document.title; document.title = `${S.school}_${p.name}_서약서`; // PDF로 저장할 때 파일 이름
   setTimeout(()=>{ window.print(); document.title=t0; }, 50);
 }
